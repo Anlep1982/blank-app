@@ -1,0 +1,7 @@
+id,name,stage,owner,plan_start,plan_end,actual_start,actual_end,capex_plan,capex_fact,status,extra
+A1,"Line with, comma",S1,Ann,01.02.2026,30.02.2026,,,"1,234.50",1000,done,x
+A1,Duplicate id,S1,Bob,2026-01-01,2026-02-01,2026-01-05,2026-01-31,100,abc,in progress,y
+A3,"=HYPERLINK(""http://x"")",S2,Bob,2026-01-01,2026-03-01,,,200,,Weird status,z
+,,S2,Bob,2026-01-01,2026-03-01,,,1,1,done,
+A5,"<img src=x onerror=window.__xss=1>",S2,"Multi
+line",2026-03-01,2026-02-01,,,0,50,,

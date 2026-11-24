@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мониторинг CAPEX</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#fff; --ink:#1b1f24; --muted:#5f6b7a; --line:#dde2e8;
+  --accent:#2f6fd6; --accent-ink:#fff;
+  --ok:#2e8b57; --warn:#c98a00; --crit:#c8372d; --plan:#9fb4d3; --fact:#2f6fd6;
+  --chip:#eef2f7; --row-hi:#fff6e0;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14171b; --panel:#1d2127; --ink:#e6e9ee; --muted:#9aa5b4; --line:#323843;
+    --accent:#5b93ef; --accent-ink:#0d1117;
+    --ok:#4cbb7f; --warn:#e0a920; --crit:#ef6a5f; --plan:#47597a; --fact:#5b93ef;
+    --chip:#272c35; --row-hi:#3a3220;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14171b; --panel:#1d2127; --ink:#e6e9ee; --muted:#9aa5b4; --line:#323843;
+  --accent:#5b93ef; --accent-ink:#0d1117;
+  --ok:#4cbb7f; --warn:#e0a920; --crit:#ef6a5f; --plan:#47597a; --fact:#5b93ef;
+  --chip:#272c35; --row-hi:#3a3220;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 16px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+h1{font-size:18px;margin:0}
+h2{font-size:15px;margin:0 0 10px}
+main{padding:16px;max-width:1500px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+main>*,.charts>*{min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:6px 11px;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--accent)}
+button.primary,.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+input,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.muted{color:var(--muted)}
+#drop{border:2px dashed var(--line);border-radius:8px;padding:14px;text-align:center;color:var(--muted)}
+#drop.over{border-color:var(--accent);color:var(--accent)}
+.msgs{margin-top:8px;font-size:13px}
+.msgs .err{color:var(--crit)} .msgs .wrn{color:var(--warn)} .msgs .inf{color:var(--ok)}
+.msgs details{margin-top:4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kpi .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:12px;color:var(--muted)}
+.pos{color:var(--crit)} .neg{color:var(--ok)} .warn{color:var(--warn)}
+.charts{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+@media (max-width:1000px){.charts{grid-template-columns:1fr}}
+.scroll{overflow:auto;max-height:560px}
+svg text{fill:var(--ink);font-size:11px}
+svg .grid{stroke:var(--line)}
+svg .today{stroke:var(--crit);stroke-dasharray:4 3}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin-top:6px}
+.sw{display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.tablewrap{overflow:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;white-space:nowrap}
+td.wrap{white-space:normal;min-width:200px}
+th{font-size:12px;color:var(--muted);font-weight:600;cursor:pointer;user-select:none;position:sticky;top:0;background:var(--panel)}
+th.sorted::after{content:" ▲"} th.sorted.desc::after{content:" ▼"}
+td.n,th.n{text-align:right}
+tr.changed td{background:var(--row-hi)}
+.tag{display:inline-block;padding:1px 6px;border-radius:10px;font-size:11px;background:var(--chip)}
+.tag.crit{background:var(--crit);color:#fff} .tag.warn{background:var(--warn);color:#000}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+#log li{font-size:13px}
+@media (max-width:700px){header{position:static}}
+@media print{
+  header .row, #loadPanel, #filters, #logPanel button, .noprint{display:none!important}
+  header{position:static}
+  body{background:#fff}
+  .scroll{max-height:none;overflow:visible}
+  select{border:none;appearance:none;padding:0}
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Мониторинг инвестиционного проекта</h1>
+    <div class="muted" id="srcInfo">Данные не загружены</div>
+  </div>
+  <div class="row">
+    <label class="f">Дата отчёта<input type="date" id="reportDate"></label>
+    <label class="f">Порог откл. CAPEX, %<input type="number" id="thr" min="0" step="1" value="10" style="width:90px"></label>
+    <button id="btnCsv" class="primary">Экспорт CSV</button>
+    <button id="btnJson">Экспорт JSON</button>
+    <button id="btnLog">Журнал изменений CSV</button>
+    <button id="btnPrint">Печать / PDF</button>
+    <button id="btnTheme" title="Переключить тему">◐</button>
+  </div>
+</header>
+<main>
+  <section class="panel" id="loadPanel">
+    <div id="drop">
+      Перетащите CSV-файл сюда или
+      <label class="btn primary" style="display:inline-block">Выбрать файл<input type="file" id="file" accept=".csv,.txt,text/csv" hidden></label>
+      <button id="btnDemo">Демо-данные</button>
+      <button id="btnReset">Очистить всё</button>
+      <div class="muted" style="font-size:12px;margin-top:6px">Разделитель «;», «,» или табуляция определяется автоматически. Кодировка: UTF-8. Даты: ГГГГ-ММ-ДД или ДД.ММ.ГГГГ. Числа: «1 234,5» или «1234.5».</div>
+    </div>
+    <div class="msgs" id="msgs"></div>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="panel" id="filters">
+    <div class="row">
+      <label class="f">Поиск<input type="search" id="fQ" placeholder="ID, название, ответственный" style="width:220px"></label>
+      <label class="f">Статус<select id="fStatus"></select></label>
+      <label class="f">Этап<select id="fStage"></select></label>
+      <label class="f">Ответственный<select id="fOwner"></select></label>
+      <label class="f">CAPEX<select id="fDev">
+        <option value="">Все</option>
+        <option value="over">Перерасход (&gt;0)</option>
+        <option value="crit">Перерасход выше порога</option>
+        <option value="under">Экономия (&lt;0)</option>
+        <option value="nofact">Нет факта</option>
+      </select></label>
+      <label class="f">Сроки<select id="fTime">
+        <option value="">Все</option>
+        <option value="overdue">Просрочены (открытые)</option>
+        <option value="late">С задержкой (любые)</option>
+        <option value="ontime">Без задержки</option>
+      </select></label>
+      <label class="f">&nbsp;<button id="btnClearF">Сбросить фильтры</button></label>
+      <span class="muted" id="fCount" style="align-self:flex-end"></span>
+    </div>
+  </section>
+
+  <section class="charts">
+    <div class="panel">
+      <h2>Сроки: план vs факт</h2>
+      <div class="scroll" id="ganttWrap"></div>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--plan)"></span>План</span>
+        <span><span class="sw" style="background:var(--fact)"></span>Факт (в срок)</span>
+        <span><span class="sw" style="background:var(--crit)"></span>Факт с задержкой / просрочка</span>
+        <span><span class="sw" style="background:repeating-linear-gradient(90deg,var(--fact) 0 4px,transparent 4px 6px)"></span>В работе (до даты отчёта)</span>
+        <span><span class="sw" style="background:var(--crit);height:2px"></span>Дата отчёта</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>CAPEX по этапам</h2>
+      <div id="stageWrap"></div>
+      <div class="legend">
+        <span><span class="sw" style="background:var(--plan)"></span>План</span>
+        <span><span class="sw" style="background:var(--fact)"></span>Факт</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Мероприятия</h2>
+    <div class="tablewrap scroll"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="panel" id="logPanel">
+    <div class="row" style="justify-content:space-between"><h2>Журнал изменений статусов</h2><button id="btnUndoAll">Вернуть исходные статусы</button></div>
+    <ol id="log"></ol>
+  </section>
+</main>
+
+<script>
+'use strict';
+/* ===================== Константы ===================== */
+const STORE_KEY = 'capexMonitor.v1';
+const STATUSES = ['Не начато', 'В работе', 'Завершено', 'Приостановлено', 'Отменено'];
+const CLOSED = new Set(['Завершено', 'Отменено']);
+const STATUS_ALIASES = {
+  'не начато':'Не начато','не начат':'Не начато','не начата':'Не начато','запланировано':'Не начато','план':'Не начато','planned':'Не начато','not started':'Не начато','new':'Не начато',
+  'в работе':'В работе','в процессе':'В работе','выполняется':'В работе','in progress':'В работе','active':'В работе',
+  'завершено':'Завершено','завершен':'Завершено','завершена':'Завершено','выполнено':'Завершено','закрыто':'Завершено','done':'Завершено','completed':'Завершено','closed':'Завершено',
+  'приостановлено':'Приостановлено','пауза':'Приостановлено','on hold':'Приостановлено','paused':'Приостановлено',
+  'отменено':'Отменено','отменен':'Отменено','отменена':'Отменено','cancelled':'Отменено','canceled':'Отменено'
+};
+// Алиасы заголовков (сравнение после нормализации: нижний регистр, только буквы/цифры)
+const FIELDS = {
+  id:    ['id','№','n','номер','код','код мероприятия','wbs'],
+  name:  ['name','task','мероприятие','наименование','название','задача','работа','наименование мероприятия'],
+  stage: ['stage','phase','этап','фаза','блок','раздел'],
+  owner: ['owner','responsible','ответственный','исполнитель'],
+  ps:    ['plan_start','plan start','planned start','план начало','начало план','плановое начало','дата начала план','начало (план)'],
+  pe:    ['plan_end','plan end','planned end','plan finish','план окончание','окончание план','плановое окончание','дата окончания план','окончание (план)','план завершение'],
+  fs:    ['fact_start','actual_start','actual start','факт начало','начало факт','фактическое начало','дата начала факт','начало (факт)'],
+  fe:    ['fact_end','actual_end','actual end','actual finish','факт окончание','окончание факт','фактическое окончание','дата окончания факт','окончание (факт)','факт завершение'],
+  cp:    ['capex_plan','capex plan','budget','план capex','capex план','бюджет','план затрат','плановые затраты','capex (план)'],
+  cf:    ['capex_fact','capex actual','actual','факт capex','capex факт','фактические затраты','факт затрат','освоено','capex (факт)'],
+  status:['status','статус','состояние']
+};
+const FIELD_LABELS = {id:'ID',name:'Мероприятие',stage:'Этап',owner:'Ответственный',ps:'План начало',pe:'План окончание',fs:'Факт начало',fe:'Факт окончание',cp:'CAPEX план',cf:'CAPEX факт',status:'Статус'};
+
+const DEMO_CSV = `ID;Мероприятие;Этап;Ответственный;План начало;План окончание;Факт начало;Факт окончание;CAPEX план;CAPEX факт;Статус
+1.1;Разработка ТЭО;Проектирование;Иванов;2026-01-10;2026-03-01;2026-01-12;2026-02-27;12 500 000;11 900 000;Завершено
+1.2;"Проектная документация, стадия П";Проектирование;Иванов;2026-02-15;2026-05-30;2026-02-20;2026-06-25;28 000 000;31 400 000;Завершено
+1.3;Госэкспертиза;Проектирование;Петрова;2026-06-01;2026-08-15;2026-06-28;;4 200 000;3 100 000;В работе
+2.1;Закупка основного оборудования;Закупки;Сидоров;2026-04-01;2026-07-31;2026-04-05;2026-08-20;145 000 000;158 300 000;Завершено
+2.2;Закупка вспомогательного оборудования;Закупки;Сидоров;2026-06-01;2026-09-30;2026-06-10;;38 000 000;21 500 000;В работе
+2.3;Логистика и таможня;Закупки;Кузнецова;2026-08-01;2026-11-15;2026-08-15;;9 500 000;7 800 000;В работе
+3.1;Подготовка площадки;СМР;Морозов;2026-05-01;2026-07-15;2026-05-03;2026-07-10;22 000 000;21 300 000;Завершено
+3.2;Фундаменты;СМР;Морозов;2026-07-01;2026-10-31;2026-07-20;;56 000 000;48 900 000;В работе
+3.3;Монтаж металлоконструкций;СМР;Морозов;2026-10-01;2027-01-31;;;64 000 000;;Не начато
+3.4;Монтаж оборудования;СМР;Волков;2026-12-01;2027-04-30;;;41 000 000;;Не начато
+4.1;Пусконаладка;ПНР;Волков;2027-04-15;2027-06-30;;;15 000 000;;Не начато
+4.2;"Обучение персонала ""под ключ""";ПНР;Петрова;2027-03-01;2027-05-31;;;3 500 000;;Приостановлено
+5.1;Резерв на непредвиденные;Прочее;Кузнецова;2026-01-01;2027-06-30;;;20 000 000;2 400 000;В работе`;
+
+/* ===================== Состояние ===================== */
+const state = {
+  rows: [], log: [], source: '', reportDate: isoToday(), threshold: 10,
+  sort: { key: 'id', dir: 1 },
+  f: { q: '', status: '', stage: '', owner: '', dev: '', time: '' }
+};
+const $ = id => document.getElementById(id);
+
+/* ===================== Утилиты ===================== */
+function isoToday() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function dayNum(iso) { // дни с эпохи (UTC) — без сдвигов часовых поясов
+  if (!iso) return null;
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 864e5);
+}
+function isoFromDay(n) { return new Date(n * 864e5).toISOString().slice(0, 10); }
+function normKey(s) { return String(s).toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9№]+/g, ''); }
+
+function parseDate(s) {
+  s = String(s ?? '').trim();
+  if (!s) return '';
+  let y, mo, d, m;
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/.exec(s))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(s))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else return null;
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return null;
+  return t.toISOString().slice(0, 10);
+}
+function parseNum(s) {
+  s = String(s ?? '').replace(/[\s  ']/g, '').replace(/руб\.?|₽|\$|€|rub/gi, '');
+  if (!s) return null;
+  const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+  if (lc > -1 && ld > -1) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (lc > -1) s = (s.split(',').length > 2) ? s.replace(/,/g, '') : s.replace(',', '.');
+  else if (ld > -1 && s.split('.').length > 2) s = s.replace(/\./g, '');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+function normStatus(s) {
+  const raw = String(s ?? '').trim();
+  if (!raw) return { v: 'Не начато', known: true, empty: true };
+  const hit = STATUS_ALIASES[raw.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')];
+  return hit ? { v: hit, known: true } : { v: raw, known: false };
+}
+const fmtMoney = n => n == null || Number.isNaN(n) ? '—' : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(n);
+const fmtMln = n => n == null ? '—' : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(n / 1e6) + ' млн';
+const fmtPct = p => p == null || !Number.isFinite(p) ? '—' : (p > 0 ? '+' : '') + (p * 100).toFixed(1).replace('.', ',') + '%';
+const fmtDate = iso => iso ? iso.split('-').reverse().join('.') : '—';
+const signed = n => n == null ? '—' : (n > 0 ? '+' : '') + fmtMoney(n);
+
+/* ===================== CSV ===================== */
+function detectDelimiter(text) {
+  const counts = { ';': 0, ',': 0, '\t': 0 };
+  let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') q = !q;
+    else if (!q && (c === '\n' || c === '\r')) { if (counts[';'] + counts[','] + counts['\t'] > 0) break; }
+    else if (!q && c in counts) counts[c]++;
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0][1] > 0
+    ? Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0] : ',';
+}
+function parseCSV(text, delim) {
+  const rows = []; let row = [], f = '', q = false, i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i += 2; continue; } q = false; i++; continue; }
+      f += c; i++; continue;
+    }
+    if (c === '"' && f === '') { q = true; i++; continue; }
+    if (c === delim) { row.push(f); f = ''; i++; continue; }
+    if (c === '\r') { i++; continue; }
+    if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; i++; continue; }
+    f += c; i++;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return { rows: rows.filter(r => r.some(x => String(x).trim() !== '')), unclosedQuote: q };
+}
+function mapHeaders(header) {
+  const map = {}, unknown = [];
+  const lookup = {};
+  for (const [k, al] of Object.entries(FIELDS)) for (const a of al) lookup[normKey(a)] = k;
+  header.forEach((h, i) => {
+    const k = lookup[normKey(h)];
+    if (k && map[k] === undefined) map[k] = i; else if (!k && String(h).trim()) unknown.push(String(h).trim());
+  });
+  return { map, unknown };
+}
+function importCSV(text, sourceName) {
+  const msgs = { err: [], wrn: [], inf: [] };
+  text = text.replace(/^﻿/, '');
+  if (!text.trim()) { msgs.err.push('Файл пуст.'); return { msgs }; }
+  const delim = detectDelimiter(text);
+  const { rows, unclosedQuote } = parseCSV(text, delim);
+  if (unclosedQuote) msgs.wrn.push('Обнаружена незакрытая кавычка — последние строки могут быть прочитаны неверно.');
+  if (rows.length < 2) { msgs.err.push('Нет строк данных (нужен заголовок и хотя бы одна строка).'); return { msgs }; }
+  const { map, unknown } = mapHeaders(rows[0]);
+  if (map.name === undefined) {
+    msgs.err.push('Не найден столбец с названием мероприятия. Ожидается один из: ' + FIELDS.name.join(', ') + '. Найдены столбцы: ' + rows[0].join(' | '));
+    return { msgs };
+  }
+  const missing = Object.keys(FIELDS).filter(k => map[k] === undefined).map(k => FIELD_LABELS[k]);
+  if (missing.length) msgs.wrn.push('Не найдены столбцы (будут пустыми): ' + missing.join(', '));
+  if (unknown.length) msgs.inf.push('Проигнорированы столбцы: ' + unknown.join(', '));
+  const out = [], ids = new Set();
+  const get = (r, k) => map[k] === undefined ? '' : (r[map[k]] ?? '');
+  for (let li = 1; li < rows.length; li++) {
+    const r = rows[li], line = li + 1, issues = [];
+    if (r.length !== rows[0].length) issues.push(`число полей ${r.length} ≠ ${rows[0].length}`);
+    const name = String(get(r, 'name')).trim();
+    if (!name) { msgs.wrn.push(`Строка ${line}: пропущена — нет названия мероприятия.`); continue; }
+    let id = String(get(r, 'id')).trim() || ('R' + li);
+    if (ids.has(id)) { issues.push(`дубликат ID «${id}» → переименован`); let n = 2; while (ids.has(id + '#' + n)) n++; id = id + '#' + n; }
+    ids.add(id);
+    const rec = { id, name, stage: String(get(r, 'stage')).trim() || '(без этапа)', owner: String(get(r, 'owner')).trim() || '—' };
+    for (const k of ['ps', 'pe', 'fs', 'fe']) {
+      const raw = get(r, k), v = parseDate(raw);
+      if (v === null) { issues.push(`${FIELD_LABELS[k]}: «${raw}» не дата`); rec[k] = ''; } else rec[k] = v;
+    }
+    if (rec.ps && rec.pe && rec.pe < rec.ps) issues.push('план: окончание раньше начала');
+    if (rec.fs && rec.fe && rec.fe < rec.fs) issues.push('факт: окончание раньше начала');
+    for (const k of ['cp', 'cf']) {
+      const raw = get(r, k), v = parseNum(raw);
+      if (Number.isNaN(v)) { issues.push(`${FIELD_LABELS[k]}: «${raw}» не число`); rec[k] = null; } else rec[k] = v;
+    }
+    const st = normStatus(get(r, 'status'));
+    if (!st.known) issues.push(`нестандартный статус «${st.v}»`);
+    rec.status = st.v; rec.status0 = st.v;
+    if (rec.status === 'Завершено' && !rec.fe) issues.push('статус «Завершено», но нет даты факт. окончания');
+    if (rec.fe && !CLOSED.has(rec.status)) issues.push('есть дата факт. окончания, но статус не «Завершено»');
+    if (issues.length) msgs.wrn.push(`Строка ${line} (${id}): ` + issues.join('; '));
+    out.push(rec);
+  }
+  if (!out.length) { msgs.err.push('Ни одной корректной строки.'); return { msgs }; }
+  msgs.inf.unshift(`Загружено мероприятий: ${out.length}. Разделитель: «${delim === '\t' ? 'TAB' : delim}».`);
+  return { rows: out, msgs, source: sourceName };
+}
+function csvCell(v, delim, isText) {
+  let s = v == null ? '' : String(v);
+  if (isText && /^[=+\-@\t\r]/.test(s)) s = "'" + s; // защита от CSV-инъекций в Excel
+  return /["\n\r]/.test(s) || s.includes(delim) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+const numCell = n => n == null || !Number.isFinite(n) ? '' : String(Math.round(n * 100) / 100).replace('.', ',');
+
+/* ===================== Расчёты ===================== */
+function calc(r) {
+  const rd = dayNum(state.reportDate), thr = state.threshold / 100;
+  const devAbs = (r.cp != null && r.cf != null) ? r.cf - r.cp : null;
+  const devPct = (devAbs != null && r.cp) ? devAbs / r.cp : null;
+  let devLevel = '';
+  if (devAbs != null) devLevel = devPct != null && devPct > thr ? 'crit' : devAbs > 0 ? 'warn' : 'ok';
+  const pe = dayNum(r.pe), fe = dayNum(r.fe);
+  let delay = null, overdue = false;
+  if (pe != null) {
+    if (fe != null) delay = fe - pe;
+    else if (!CLOSED.has(r.status)) { delay = Math.max(0, rd - pe); overdue = rd > pe; }
+  }
+  return { devAbs, devPct, devLevel, delay, overdue };
+}
+function filtered() {
+  const f = state.f, q = f.q.trim().toLowerCase();
+  const res = state.rows.map(r => ({ r, c: calc(r) })).filter(({ r, c }) => {
+    if (q && ![r.id, r.name, r.owner, r.stage].some(x => String(x).toLowerCase().includes(q))) return false;
+    if (f.status && r.status !== f.status) return false;
+    if (f.stage && r.stage !== f.stage) return false;
+    if (f.owner && r.owner !== f.owner) return false;
+    if (f.dev === 'over' && !(c.devAbs > 0)) return false;
+    if (f.dev === 'crit' && c.devLevel !== 'crit') return false;
+    if (f.dev === 'under' && !(c.devAbs < 0)) return false;
+    if (f.dev === 'nofact' && r.cf != null) return false;
+    if (f.time === 'overdue' && !c.overdue) return false;
+    if (f.time === 'late' && !(c.delay > 0)) return false;
+    if (f.time === 'ontime' && c.delay > 0) return false;
+    return true;
+  });
+  const { key, dir } = state.sort;
+  const val = ({ r, c }) => key in c ? c[key] : r[key];
+  const natural = new Intl.Collator('ru', { numeric: true });
+  res.sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x == null || x === '') return (y == null || y === '') ? 0 : 1; // пустые всегда в конце
+    if (y == null || y === '') return -1;
+    return (typeof x === 'number' && typeof y === 'number' ? x - y : natural.compare(String(x), String(y))) * dir;
+  });
+  return res;
+}
+
+/* ===================== Хранение ===================== */
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ rows: state.rows, log: state.log, source: state.source, reportDate: state.reportDate, threshold: state.threshold })); } catch (e) { /* хранилище недоступно — работаем без него */ }
+}
+function restore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (s && Array.isArray(s.rows)) Object.assign(state, { rows: s.rows, log: s.log || [], source: s.source || '', reportDate: s.reportDate || isoToday(), threshold: s.threshold ?? 10 });
+  } catch (e) { /* игнор */ }
+}
+
+/* ===================== Рендер ===================== */
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function showMsgs(m) {
+  const box = $('msgs'); box.textContent = '';
+  for (const t of ['err', 'inf']) for (const s of m[t]) box.append(el('div', { class: t, text: s }));
+  if (m.wrn.length) {
+    const d = el('details', { open: '' }, el('summary', { class: 'wrn', text: `Предупреждения: ${m.wrn.length}` }));
+    for (const s of m.wrn.slice(0, 200)) d.append(el('div', { class: 'wrn', text: s }));
+    if (m.wrn.length > 200) d.append(el('div', { class: 'wrn', text: `… и ещё ${m.wrn.length - 200}` }));
+    box.append(d);
+  }
+}
+function fillSelect(id, values, cur, allLabel) {
+  const s = $(id); s.textContent = '';
+  s.append(el('option', { value: '', text: allLabel }));
+  for (const v of values) s.append(el('option', { value: v, text: v }));
+  s.value = values.includes(cur) ? cur : '';
+  if (s.value !== cur) state.f[{ fStatus: 'status', fStage: 'stage', fOwner: 'owner' }[id]] = s.value;
+}
+function allStatuses() {
+  const extra = [...new Set(state.rows.map(r => r.status).filter(s => !STATUSES.includes(s)))];
+  return STATUSES.concat(extra);
+}
+function render() {
+  const uniq = k => [...new Set(state.rows.map(r => r[k]))].sort(new Intl.Collator('ru', { numeric: true }).compare);
+  fillSelect('fStatus', allStatuses(), state.f.status, 'Все');
+  fillSelect('fStage', uniq('stage'), state.f.stage, 'Все');
+  fillSelect('fOwner', uniq('owner'), state.f.owner, 'Все');
+  $('srcInfo').textContent = state.rows.length ? `Источник: ${state.source || '—'} · мероприятий: ${state.rows.length}` : 'Данные не загружены';
+  const data = filtered();
+  $('fCount').textContent = state.rows.length ? `Показано ${data.length} из ${state.rows.length}` : '';
+  ['btnCsv', 'btnJson', 'btnPrint'].forEach(id => $(id).disabled = !state.rows.length);
+  $('btnLog').disabled = !state.log.length;
+  renderKpis(data); renderTable(data); renderGantt(data); renderStages(data); renderLog();
+}
+function renderKpis(data) {
+  const box = $('kpis'); box.textContent = '';
+  if (!state.rows.length) return;
+  let cp = 0, cfAll = 0, cpWithFact = 0, cfWithFact = 0, done = 0, overdue = 0, late = 0, crit = 0;
+  for (const { r, c } of data) {
+    if (r.cp != null) cp += r.cp;
+    if (r.cf != null) cfAll += r.cf;
+    if (r.cp != null && r.cf != null) { cpWithFact += r.cp; cfWithFact += r.cf; }
+    if (r.status === 'Завершено') done++;
+    if (c.overdue) overdue++;
+    if (c.delay > 0) late++;
+    if (c.devLevel === 'crit') crit++;
+  }
+  const dev = cfWithFact - cpWithFact, devP = cpWithFact ? dev / cpWithFact : null;
+  const k = (v, l, cls, title) => { const d = el('div', { class: 'kpi' }, el('div', { class: 'v ' + (cls || ''), text: v }), el('div', { class: 'l', text: l })); if (title) d.title = title; box.append(d); };
+  k(`${done} / ${data.length}`, 'Завершено мероприятий');
+  k(fmtMln(cp), 'CAPEX план (итого)');
+  k(fmtMln(cfAll), `CAPEX факт · освоено ${cp ? (cfAll / cp * 100).toFixed(1).replace('.', ',') : '—'}% плана`);
+  k(signed(Math.round(dev)) + ' ₽', `Отклонение (по позициям с фактом) ${fmtPct(devP)}`, dev > 0 ? 'pos' : 'neg', 'Σфакт − Σплан только по мероприятиям, где заполнены и план, и факт CAPEX');
+  k(String(crit), `Перерасход > ${state.threshold}%`, crit ? 'pos' : '');
+  k(String(overdue), 'Просрочено (открытые)', overdue ? 'pos' : '', 'План. окончание < даты отчёта, статус не «Завершено»/«Отменено»');
+  k(String(late), 'С задержкой (всего)', late ? 'warn' : '');
+}
+const COLS = [
+  ['id', 'ID'], ['name', 'Мероприятие'], ['stage', 'Этап'], ['owner', 'Ответственный'],
+  ['pe', 'План: сроки'], ['fe', 'Факт: сроки'], ['status', 'Статус'], ['delay', 'Задержка, дн', 'n'],
+  ['cp', 'CAPEX план', 'n'], ['cf', 'CAPEX факт', 'n'], ['devAbs', 'Откл., ₽', 'n'], ['devPct', 'Откл., %', 'n']
+];
+function renderTable(data) {
+  const thead = $('tbl').tHead, tbody = $('tbl').tBodies[0];
+  thead.textContent = ''; tbody.textContent = '';
+  const tr = el('tr');
+  for (const [key, label, cls] of COLS) {
+    const th = el('th', { class: (cls || '') + (state.sort.key === key ? ' sorted' + (state.sort.dir < 0 ? ' desc' : '') : ''), text: label, 'data-key': key });
+    tr.append(th);
+  }
+  thead.append(tr);
+  if (!data.length) {
+    tbody.append(el('tr', null, el('td', { colspan: COLS.length, class: 'empty', text: state.rows.length ? 'Нет мероприятий по выбранным фильтрам' : 'Загрузите CSV или нажмите «Демо-данные»' })));
+    return;
+  }
+  const statuses = allStatuses();
+  for (const { r, c } of data) {
+    const row = el('tr', { 'data-id': r.id });
+    if (r.status !== r.status0) row.className = 'changed';
+    const sel = el('select', { 'data-id': r.id, 'aria-label': 'Статус ' + r.id });
+    for (const s of statuses) sel.append(el('option', { value: s, text: s }));
+    sel.value = r.status;
+    const delayCell = el('td', { class: 'n' });
+    if (c.delay == null) delayCell.textContent = '—';
+    else { delayCell.textContent = c.delay > 0 ? '+' + c.delay : String(c.delay); if (c.delay > 0) delayCell.className = 'n pos'; }
+    if (c.overdue) delayCell.append(' ', el('span', { class: 'tag crit', text: 'просрочено' }));
+    const devCls = c.devLevel === 'crit' ? 'n pos' : c.devLevel === 'warn' ? 'n warn' : c.devLevel === 'ok' ? 'n neg' : 'n';
+    row.append(
+      el('td', { text: r.id }), el('td', { class: 'wrap', text: r.name }), el('td', { text: r.stage }), el('td', { text: r.owner }),
+      el('td', { text: `${fmtDate(r.ps)} – ${fmtDate(r.pe)}` }), el('td', { text: `${fmtDate(r.fs)} – ${fmtDate(r.fe)}` }),
+      el('td', null, sel), delayCell,
+      el('td', { class: 'n', text: fmtMoney(r.cp) }), el('td', { class: 'n', text: fmtMoney(r.cf) }),
+      el('td', { class: devCls, text: signed(c.devAbs) }), el('td', { class: devCls, text: fmtPct(c.devPct) })
+    );
+    tbody.append(row);
+  }
+}
+function renderGantt(data) {
+  const wrap = $('ganttWrap'); wrap.textContent = '';
+  const items = data.filter(({ r }) => r.ps || r.pe || r.fs || r.fe);
+  if (!items.length) { wrap.append(el('div', { class: 'empty', text: 'Нет мероприятий с датами' })); return; }
+  const rd = dayNum(state.reportDate);
+  let lo = rd, hi = rd;
+  for (const { r } of items) for (const k of ['ps', 'pe', 'fs', 'fe']) { const d = dayNum(r[k]); if (d != null) { lo = Math.min(lo, d); hi = Math.max(hi, d); } }
+  // выравнивание к началу/концу месяца
+  const l = new Date(lo * 864e5), h = new Date(hi * 864e5);
+  lo = Math.round(Date.UTC(l.getUTCFullYear(), l.getUTCMonth(), 1) / 864e5);
+  hi = Math.round(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() + 1, 1) / 864e5);
+  const labelW = 230, W = Math.max(720, wrap.clientWidth - 4), plotW = W - labelW - 10, rowH = 28, top = 34;
+  const H = top + items.length * rowH + 8;
+  const x = d => labelW + (d - lo) / (hi - lo) * plotW;
+  const svg = sv('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Диаграмма сроков' });
+  // месяцы
+  const months = []; let cur = new Date(lo * 864e5);
+  while (Math.round(cur.getTime() / 864e5) < hi) { months.push(new Date(cur)); cur = new Date(Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() + 1, 1)); }
+  const step = Math.max(1, Math.ceil(months.length / (plotW / 55)));
+  months.forEach((m, i) => {
+    const xm = x(Math.round(m.getTime() / 864e5));
+    svg.append(sv('line', { x1: xm, x2: xm, y1: top - 6, y2: H, class: 'grid' }));
+    if (i % step === 0) svg.append(sv('text', { x: xm + 3, y: top - 12 }, m.toLocaleDateString('ru-RU', { month: 'short', year: '2-digit', timeZone: 'UTC' })));
+  });
+  items.forEach(({ r, c }, i) => {
+    const y = top + i * rowH;
+    const g = sv('g');
+    const lbl = (r.id + ' ' + r.name);
+    g.append(sv('text', { x: 4, y: y + 17 }, lbl.length > 34 ? lbl.slice(0, 33) + '…' : lbl));
+    const tip = `${r.id} ${r.name}\nПлан: ${fmtDate(r.ps)} – ${fmtDate(r.pe)}\nФакт: ${fmtDate(r.fs)} – ${fmtDate(r.fe)}\nСтатус: ${r.status}\nЗадержка: ${c.delay == null ? '—' : c.delay + ' дн.'}`;
+    g.append(sv('title', {}, tip));
+    const ps = dayNum(r.ps), pe = dayNum(r.pe);
+    if (ps != null && pe != null) g.append(sv('rect', { x: x(ps), y: y + 4, width: Math.max(2, x(pe) - x(ps)), height: 8, rx: 2, fill: 'var(--plan)' }));
+    const fs = dayNum(r.fs);
+    if (fs != null) {
+      const fe = dayNum(r.fe);
+      const end = fe != null ? fe : (CLOSED.has(r.status) ? null : Math.max(rd, fs));
+      if (end != null) {
+        const late = c.delay > 0;
+        const attrs = { x: x(fs), y: y + 14, width: Math.max(2, x(end) - x(fs)), height: 8, rx: 2, fill: late ? 'var(--crit)' : 'var(--fact)' };
+        if (fe == null) { attrs['fill-opacity'] = '0.55'; attrs.stroke = late ? 'var(--crit)' : 'var(--fact)'; attrs['stroke-dasharray'] = '4 2'; }
+        g.append(sv('rect', attrs));
+      }
+    } else if (c.overdue && pe != null) {
+      g.append(sv('rect', { x: x(pe), y: y + 14, width: Math.max(2, x(rd) - x(pe)), height: 8, rx: 2, fill: 'none', stroke: 'var(--crit)', 'stroke-dasharray': '2 2' }));
+    }
+    svg.append(g);
+  });
+  const xr = x(rd);
+  svg.append(sv('line', { x1: xr, x2: xr, y1: top - 6, y2: H, class: 'today', 'stroke-width': 1.5 }));
+  svg.append(sv('text', { x: Math.min(xr + 3, W - 70), y: 11, fill: 'var(--crit)' }, 'Отчёт ' + fmtDate(state.reportDate)));
+  wrap.append(svg);
+}
+function renderStages(data) {
+  const wrap = $('stageWrap'); wrap.textContent = '';
+  const agg = new Map();
+  for (const { r } of data) {
+    const a = agg.get(r.stage) || { cp: 0, cf: 0, cpF: 0 };
+    if (r.cp != null) a.cp += r.cp;
+    if (r.cf != null) { a.cf += r.cf; if (r.cp != null) a.cpF += r.cp; }
+    agg.set(r.stage, a);
+  }
+  if (!agg.size) { wrap.append(el('div', { class: 'empty', text: 'Нет данных' })); return; }
+  const list = [...agg.entries()];
+  const max = Math.max(1, ...list.map(([, a]) => Math.max(a.cp, a.cf)));
+  const W = Math.max(300, wrap.clientWidth - 4), labelW = 110, plotW = W - labelW - 90, rowH = 42;
+  const svg = sv('svg', { width: W, height: list.length * rowH + 6, role: 'img', 'aria-label': 'CAPEX по этапам' });
+  list.forEach(([stage, a], i) => {
+    const y = i * rowH + 4;
+    svg.append(sv('text', { x: 0, y: y + 20 }, stage.length > 16 ? stage.slice(0, 15) + '…' : stage));
+    svg.append(sv('rect', { x: labelW, y, width: Math.max(1, a.cp / max * plotW), height: 14, rx: 2, fill: 'var(--plan)' }));
+    svg.append(sv('rect', { x: labelW, y: y + 17, width: Math.max(a.cf ? 1 : 0, a.cf / max * plotW), height: 14, rx: 2, fill: 'var(--fact)' }));
+    svg.append(sv('text', { x: labelW + a.cp / max * plotW + 4, y: y + 11 }, fmtMln(a.cp)));
+    const dev = a.cpF ? (a.cf - a.cpF) / a.cpF : null;
+    const t = sv('text', { x: labelW + a.cf / max * plotW + 4, y: y + 28 }, fmtMln(a.cf) + (dev != null ? ' (' + fmtPct(dev) + ')' : ''));
+    if (dev != null && dev > state.threshold / 100) t.setAttribute('style', 'fill:var(--crit)');
+    svg.append(t);
+    svg.append(sv('title', {}, `${stage}\nПлан: ${fmtMoney(a.cp)}\nФакт: ${fmtMoney(a.cf)}\nОткл. по позициям с фактом: ${fmtPct(dev)}`));
+  });
+  wrap.append(svg);
+}
+function renderLog() {
+  const ol = $('log'); ol.textContent = '';
+  if (!state.log.length) { ol.append(el('li', { class: 'muted', text: 'Изменений нет' })); }
+  for (const e of state.log.slice().reverse()) ol.append(el('li', { text: `${e.ts.replace('T', ' ').slice(0, 19)} — ${e.id} «${e.name}»: ${e.from} → ${e.to}` }));
+  $('btnUndoAll').disabled = !state.rows.some(r => r.status !== r.status0);
+}
+
+/* ===================== Экспорт ===================== */
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: mime });
+  const a = el('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function stamp() { return state.reportDate || isoToday(); }
+function buildCSV() {
+  const d = ';';
+  const head = ['ID', 'Мероприятие', 'Этап', 'Ответственный', 'План начало', 'План окончание', 'Факт начало', 'Факт окончание', 'CAPEX план', 'CAPEX факт', 'Статус', 'Исходный статус', 'Отклонение CAPEX', 'Отклонение CAPEX %', 'Задержка дн', 'Просрочено', 'Дата отчёта'];
+  const lines = [head.map(h => csvCell(h, d)).join(d)];
+  for (const { r, c } of filtered()) {
+    lines.push([
+      csvCell(r.id, d, true), csvCell(r.name, d, true), csvCell(r.stage, d, true), csvCell(r.owner, d, true),
+      r.ps, r.pe, r.fs, r.fe, numCell(r.cp), numCell(r.cf), csvCell(r.status, d, true), csvCell(r.status0, d, true),
+      numCell(c.devAbs), c.devPct == null ? '' : numCell(c.devPct * 100), c.delay ?? '', c.overdue ? 'да' : 'нет', state.reportDate
+    ].join(d));
+  }
+  return '﻿' + lines.join('\r\n') + '\r\n';
+}
+function buildLogCSV() {
+  const d = ';';
+  const lines = ['Время;ID;Мероприятие;Было;Стало'];
+  for (const e of state.log) lines.push([e.ts, csvCell(e.id, d, true), csvCell(e.name, d, true), csvCell(e.from, d, true), csvCell(e.to, d, true)].join(d));
+  return '﻿' + lines.join('\r\n') + '\r\n';
+}
+function buildJSON() {
+  const data = filtered();
+  return JSON.stringify({
+    exportedAt: new Date().toISOString(), reportDate: state.reportDate, thresholdPct: state.threshold, source: state.source,
+    filters: state.f, total: state.rows.length, shown: data.length,
+    items: data.map(({ r, c }) => ({ ...r, devAbs: c.devAbs, devPct: c.devPct, delayDays: c.delay, overdue: c.overdue })),
+    statusLog: state.log
+  }, null, 2);
+}
+
+/* ===================== События ===================== */
+function loadText(text, name) {
+  const res = importCSV(text, name);
+  showMsgs(res.msgs);
+  if (res.rows) {
+    state.rows = res.rows; state.log = []; state.source = name;
+    state.f = { q: '', status: '', stage: '', owner: '', dev: '', time: '' };
+    syncFilterInputs(); save();
+  }
+  render();
+}
+function readFile(file) {
+  if (!file) return;
+  const fr = new FileReader();
+  fr.onload = () => {
+    let text = fr.result;
+    // если UTF-8 дал символы замены — пробуем Windows-1251 (частый случай выгрузки из Excel)
+    if (/�/.test(text)) {
+      const fr2 = new FileReader();
+      fr2.onload = () => loadText(fr2.result, file.name + ' (cp1251)');
+      fr2.readAsText(file, 'windows-1251');
+    } else loadText(text, file.name);
+  };
+  fr.onerror = () => showMsgs({ err: ['Не удалось прочитать файл.'], wrn: [], inf: [] });
+  fr.readAsText(file, 'utf-8');
+}
+function syncFilterInputs() {
+  $('fQ').value = state.f.q; $('fDev').value = state.f.dev; $('fTime').value = state.f.time;
+  $('reportDate').value = state.reportDate; $('thr').value = state.threshold;
+}
+function setStatus(id, to) {
+  const r = state.rows.find(x => x.id === id);
+  if (!r || r.status === to) return;
+  state.log.push({ ts: new Date().toISOString(), id: r.id, name: r.name, from: r.status, to });
+  r.status = to; save(); render();
+}
+
+$('file').addEventListener('change', e => { readFile(e.target.files[0]); e.target.value = ''; });
+const drop = $('drop');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); readFile(e.dataTransfer.files[0]); });
+$('btnDemo').addEventListener('click', () => loadText(DEMO_CSV, 'демо-данные'));
+$('btnReset').addEventListener('click', () => {
+  if (!confirm('Удалить загруженные данные и журнал изменений?')) return;
+  state.rows = []; state.log = []; state.source = '';
+  try { localStorage.removeItem(STORE_KEY); } catch (e) {}
+  $('msgs').textContent = ''; render();
+});
+$('fQ').addEventListener('input', e => { state.f.q = e.target.value; render(); });
+for (const [id, k] of [['fStatus', 'status'], ['fStage', 'stage'], ['fOwner', 'owner'], ['fDev', 'dev'], ['fTime', 'time']])
+  $(id).addEventListener('change', e => { state.f[k] = e.target.value; render(); });
+$('btnClearF').addEventListener('click', () => { state.f = { q: '', status: '', stage: '', owner: '', dev: '', time: '' }; syncFilterInputs(); render(); });
+$('reportDate').addEventListener('change', e => { if (parseDate(e.target.value)) { state.reportDate = e.target.value; save(); render(); } });
+$('thr').addEventListener('input', e => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v >= 0) { state.threshold = v; save(); render(); } });
+$('tbl').addEventListener('change', e => { if (e.target.matches('select[data-id]')) setStatus(e.target.dataset.id, e.target.value); });
+$('tbl').addEventListener('click', e => {
+  const th = e.target.closest('th[data-key]'); if (!th) return;
+  const k = th.dataset.key;
+  state.sort = { key: k, dir: state.sort.key === k ? -state.sort.dir : 1 }; render();
+});
+$('btnUndoAll').addEventListener('click', () => {
+  for (const r of state.rows) if (r.status !== r.status0) { state.log.push({ ts: new Date().toISOString(), id: r.id, name: r.name, from: r.status, to: r.status0 }); r.status = r.status0; }
+  save(); render();
+});
+$('btnCsv').addEventListener('click', () => download(`capex_monitor_${stamp()}.csv`, buildCSV(), 'text/csv;charset=utf-8'));
+$('btnJson').addEventListener('click', () => download(`capex_monitor_${stamp()}.json`, buildJSON(), 'application/json'));
+$('btnLog').addEventListener('click', () => download(`status_log_${stamp()}.csv`, buildLogCSV(), 'text/csv;charset=utf-8'));
+$('btnPrint').addEventListener('click', () => window.print());
+$('btnTheme').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+});
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+
+// Экспорт внутренних функций для проверки из консоли/автотестов
+window.CapexMonitor = { parseCSV, detectDelimiter, parseDate, parseNum, normStatus, importCSV, calc, buildCSV, buildJSON, state };
+
+restore(); syncFilterInputs(); render();
+</script>
+</body>
+</html>
